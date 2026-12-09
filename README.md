@@ -1,179 +1,365 @@
-# SecureShare
+# 🔐 SecureShare
 
-**Zero-knowledge end-to-end encrypted text and file sharing.**
+**Zero-Knowledge, End-to-End Encrypted Text and File Sharing**
 
-The server never sees your plaintext. The decryption key lives exclusively in the URL fragment (`#`) — which browsers never send in HTTP requests.
+SecureShare is a privacy-focused platform for securely sharing sensitive text and files over the internet. It uses client-side encryption to ensure that only the intended recipient can access the original content.
 
----
+Encryption and decryption happen entirely in the browser. The server stores encrypted data but never receives the plaintext or the decryption key.
 
-## Features
-
-### Core (existing)
-- AES-256-GCM encryption, all in the browser
-- PBKDF2-based password protection (URL key + password, 250,000 iterations)
-- Burn-after-read (self-destruct on first view)
-- Configurable expiry (10 min → 1 week → never)
-- Encrypted file attachments (up to 10 MB)
-- Encrypted comments/discussion threads
-- Session caching (no re-fetch on refresh)
-- 22-language UI (English, Hindi, Arabic, Chinese, Japanese, Korean, and more)
-
-### New — Security Controls (v2)
-
-#### 1. Password Strength Meter
-Live password strength feedback while typing. Levels: **Weak / Fair / Strong / Very Strong**. Checks length, character variety, common patterns, repeats, sequential characters, and entropy. Runs entirely in the browser — password never transmitted.
-
-#### 2. Three Sensitivity / Protection Modes
-| Mode | Description |
-|------|-------------|
-| **Non-sensitive** | Standard sharing, relaxed defaults |
-| **Sensitive** | Requires a password, shorter expiry suggestions, warning before creation |
-| **Very Sensitive** | Dual-ciphertext duress mode — real password reveals real secret, duress password reveals a safe decoy message silently |
-
-**Duress/decoy password security design:**
-- Two independent AES-256-GCM ciphertexts are created (real + decoy), encrypted with different PBKDF2-derived keys
-- The server stores both ciphertexts but has **no semantic flag** to distinguish which is real
-- Decoy selection happens entirely client-side: try real password → success → show real content; if real fails → try decoy password → success → show decoy silently
-- The UI response to both successful decryptions is visually identical to the viewer
-- **The server cannot determine which password is "real"**
-
-#### 3. Read Notification + Reader Identity
-- Every view is logged (anonymous timestamp only)
-- Sender can request a **one-time identity verification token** for a recipient email
-- Token is delivered via a `mailto:` link the sender controls (no server-side SMTP)
-- When recipient clicks the verification link, their email is associated with the access log entry
-- Access log clearly distinguishes: `✓ Viewed by verified recipient` vs `Viewer identity unavailable`
-
-#### 4. Local Rule-Based Sensitivity Suggestion
-Client-side regex/heuristic content analyzer (no cloud AI, no external service).
-Detects: API keys, JWTs, private keys, database connection strings, credit card patterns, SSNs, high-entropy tokens, passwords in assignments, security keywords, email addresses, phone numbers.
-Suggests: **Sensitive** or **Very Sensitive** mode. User always remains in control.
-
-#### 5. More Sharing Options
-- **QR Code** — client-side generation (qrcode library), full URL including `#fragment` key, downloadable PNG
-- **Email sharing** — `mailto:` link with prefilled subject and body. Server never transmits the secret.
-
-#### 6. Emergency Revoke
-- Creator receives a one-time **owner token** at paste creation (returned once, stored in sessionStorage + management URL)
-- Owner can revoke at any time via the `/manage/:id` interface
-- Revoked pastes return `410 Gone` — no ciphertext is retrievable
-- Owner token is verified server-side with timing-safe comparison
-- **Honest disclaimer shown in UI**: revocation prevents new server-side retrievals; it cannot erase content already decrypted in a recipient's browser
-
-#### 7. "What Does the Server See?" Transparency View
-Expandable panel showing the **actual** server payload (real ciphertext, IV, salt, metadata). Not fake/demo data — the real values produced by the encryption pipeline. Clearly shows what the server does and does not have access to.
+> 🛡️ **Core principle:** Your data belongs to you. SecureShare's server stores the ciphertext, not your secrets.
 
 ---
 
-## Security Architecture
+## 📑 Table of Contents
 
+- [Overview](#overview)
+- [Key Features](#key-features)
+- [Security Architecture](#security-architecture)
+- [Technology Stack](#technology-stack)
+- [Getting Started](#getting-started)
+- [API Reference](#api-reference)
+- [Project Structure](#project-structure)
+- [Security Guarantees and Limitations](#security-guarantees-and-limitations)
+
+---
+
+## 🌐 Overview
+
+Sharing confidential information through ordinary messaging platforms, emails, or documents can expose sensitive data to unintended parties.
+
+SecureShare addresses this problem through browser-based encryption and privacy-oriented sharing controls.
+
+Users can:
+- 🔒 Create encrypted text messages and file shares.
+- 🔑 Protect shared content with an additional password.
+- ⏳ Set expiration periods or enable burn-after-read.
+- 🛡️ Choose protection levels based on content sensitivity.
+- 👀 Monitor access activity.
+- 🚫 Revoke access to shared content.
+- 📩 Verify recipient identity through one-time tokens.
+
+SecureShare also introduces a duress-password mechanism that allows a separate decoy message to be displayed when a designated password is entered.
+
+---
+
+## ✨ Key Features
+
+### 🔐 1. Client-Side Encryption
+
+- AES-256-GCM encryption.
+- PBKDF2-based password protection with 250,000 iterations.
+- Decryption keys are stored in the URL fragment.
+- Plaintext is never sent to the backend.
+- Encrypted file attachments up to 10 MB.
+
+### 📤 2. Flexible Sharing Controls
+
+| Feature | Description |
+|---|---|
+| 🔥 Burn After Read | Automatically self-destructs content after its first view. |
+| ⏳ Expiration | Configure expiry from 10 minutes to one week, or never. |
+| 🔑 Password Protection | Add an additional password for accessing shared content. |
+| 💬 Comments | Supports encrypted discussion threads. |
+| ⚡ Session Caching | Avoids unnecessary re-fetching after refresh. |
+
+### 🛡️ 3. Sensitivity-Based Protection
+
+SecureShare provides three protection modes:
+
+| Mode | Purpose |
+|---|---|
+| 🟢 Non-sensitive | Standard sharing with relaxed defaults. |
+| 🟡 Sensitive | Requires password protection and suggests shorter expiry periods. |
+| 🔴 Very Sensitive | Enables dual-ciphertext duress protection. |
+
+**Duress Password Protection**
+
+The Very Sensitive mode creates two independent encrypted payloads:
+
+- A real message encrypted using a real password-derived key.
+- A decoy message encrypted using a separate password-derived key.
+
+During decryption, the browser attempts the real password first and then the decoy password. Both successful paths display the same viewer interface.
+
+The server stores both ciphertexts without a semantic indicator identifying which one contains the real message.
+
+### 📊 4. Password Strength Analysis
+
+A live password strength meter evaluates passwords while users type.
+
+Strength levels:
+- Weak
+- Fair
+- Strong
+- Very Strong
+
+The analysis considers password length, character variety, repeated characters, sequential patterns, common passwords, and estimated entropy.
+
+All analysis happens locally in the browser.
+
+### 🧠 5. Intelligent Sensitivity Suggestions
+
+A local rule-based analyzer examines content and suggests an appropriate protection mode.
+
+It detects patterns such as:
+- API keys and JWTs.
+- Private keys.
+- Database connection strings.
+- Credit card numbers and SSNs.
+- High-entropy tokens.
+- Password-related patterns.
+- Security-related keywords.
+- Email addresses and phone numbers.
+
+No cloud AI or external analysis service is used. Users retain complete control over the final protection mode.
+
+### 👁️ 6. Access Monitoring and Recipient Verification
+
+- Records access events with anonymous timestamps.
+- Supports one-time recipient identity verification tokens.
+- Generates verification links through a `mailto:` workflow.
+- Associates verified recipient emails with access log entries.
+
+Access records distinguish between verified and unidentified viewers.
+
+### 🚨 7. Emergency Revocation
+
+Creators receive a one-time owner token when creating a paste.
+
+Using the management interface, creators can:
+- View access activity.
+- Check revocation status.
+- Revoke a shared paste.
+
+Revoked pastes return an HTTP `410 Gone` response.
+
+**Important:** Revocation prevents future retrieval from the server. It cannot erase content that a recipient has already decrypted or copied.
+
+### 📱 8. Secure Sharing Options
+
+- **QR Code:** Generate and download a QR code containing the complete share URL.
+- **Email:** Open a prefilled email using a `mailto:` link.
+- **Multilingual Interface:** Supports 22 languages, including English, Hindi, Arabic, Chinese, Japanese, and Korean.
+
+### 🔍 9. Server Transparency
+
+The transparency panel displays the actual payload stored by the backend, including ciphertext, IV, salt, and metadata.
+
+It helps users understand exactly what information the server can access and what remains encrypted.
+
+---
+
+## 🏗️ Security Architecture
+
+SecureShare follows a zero-knowledge architecture in which encryption and decryption take place entirely on the client side.
+
+```text
+                 CLIENT (BROWSER)
+              ┌─────────────────────┐
+ Plaintext ──►│                     │
+              │   AES-256-GCM       │
+ Password ───►│   Encryption        │
+              │                     │
+ URL Key ────►│   PBKDF2 Key        │
+              │   Derivation        │
+              └──────────┬──────────┘
+                         │
+                         │ Encrypted payload
+                         ▼
+                 BACKEND SERVER
+              ┌─────────────────────┐
+              │ Ciphertext          │
+              │ IV                  │
+              │ Salt                │
+              │ Expiry Metadata     │
+              │ Access Information  │
+              └─────────────────────┘
 ```
-                    Browser only                Server (blind)
-                 ┌──────────────────┐         ┌──────────────┐
- Your plaintext  │  AES-256-GCM     │         │  ciphertext  │
- ──────────────► │  encryption      │ ──────► │  IV          │
-                 │                  │         │  salt        │
- URL #fragment   │  PBKDF2 key      │         │  has_password│
- key (256-bit)   │  derivation      │         │  sensitivity │
- ──────────────► │                  │         │  mode        │
-                 │  (optional)      │         │  revoked     │
- Password        │  + password      │         │  expires_at  │
- ──────────────► │                  │         └──────────────┘
-                 └──────────────────┘
-                                                  Server sees:
-                                                  NONE of the above
-                                                  in plaintext form
-```
 
-**The URL fragment (`#key`) is never sent to the server.** Browsers strip the fragment before making HTTP requests. This is the fundamental security guarantee.
+### 🔄 How It Works
+
+1. The user enters text or uploads a file.
+2. The browser generates the encryption key using the URL key and optional password.
+3. The content is encrypted using AES-256-GCM.
+4. Only the encrypted payload and required metadata are sent to the backend.
+5. The decryption key remains in the URL fragment (`#`).
+6. The recipient's browser retrieves the encrypted payload and decrypts it locally.
+
+**Why use a URL fragment?**
+
+Browsers do not include URL fragments in HTTP requests. Therefore, the decryption key stored after `#` is not transmitted as part of the HTTP request to the server.
 
 ---
 
-## Running Locally
+## 🧰 Technology Stack
 
-### Prerequisites
-- Node.js 22.5+ (for `node:sqlite`)
-- npm
+| Component | Technology |
+|---|---|
+| Frontend | React, TypeScript |
+| Backend | Node.js, Express |
+| Database | SQLite (`node:sqlite`) |
+| Encryption | Web Crypto API, AES-256-GCM |
+| Key Derivation | PBKDF2 |
+| QR Generation | qrcode library |
+| Content Rendering | Markdown/code rendering |
+| Development | Vite, npm |
+| Deployment | Docker Compose |
 
-### Development
+---
+
+## 🚀 Getting Started
+
+### 📋 Prerequisites
+
+Make sure the following are installed:
+
+- Node.js 22.5 or later.
+- npm.
+- Docker and Docker Compose (optional).
+
+### 1️⃣ Clone the Repository
 
 ```bash
-# Backend
-cd backend
-npm install
-npm start          # runs on :4000
-
-# Frontend (new terminal)
-cd frontend
-npm install
-npm run dev        # runs on :5173
+git clone https://github.com/pabbisettynikhitha2007-ctrl/PrivateBin-draft.git
+cd PrivateBin-draft
 ```
 
-### Docker
+### 2️⃣ Start the Backend
+
+```bash
+cd backend
+npm install
+npm start
+```
+
+The backend runs at:
+
+`http://localhost:4000`
+
+### 3️⃣ Start the Frontend
+
+Open another terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend runs at:
+
+`http://localhost:5173`
+
+### 4️⃣ Run Using Docker
+
+Alternatively, start the application using Docker Compose:
 
 ```bash
 docker compose up --build
 ```
 
-Frontend: http://localhost:5173  
-Backend API: http://localhost:4000/api
+### 🔗 Local Endpoints
+
+| Service | URL |
+|---|---|
+| Frontend | http://localhost:5173 |
+| Backend API | http://localhost:4000/api |
 
 ---
 
-## API Reference (new endpoints)
+## 🔌 API Reference
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `POST` | `/api/paste` | — | Create paste (now accepts `sensitivityMode`, `decoyCiphertext/Iv/Salt`, `recipientEmail`) |
-| `GET` | `/api/paste/:id` | — | Retrieve paste (returns 410 if revoked, includes `hasDecoy` and decoy fields) |
-| `POST` | `/api/paste/:id/access-log` | — | Record anonymous access event |
-| `GET` | `/api/paste/:id/status` | `?ownerToken=` | Fetch access log + revocation status |
-| `POST` | `/api/paste/:id/revoke` | `{ ownerToken }` | Emergency revoke |
-| `POST` | `/api/paste/:id/verify-identity` | — | Generate one-time identity verification token |
-| `GET` | `/api/paste/:id/verify/:token` | — | Confirm identity verification |
+The following endpoints support paste creation, retrieval, access monitoring, and management.
 
----
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/paste` | Create an encrypted paste. |
+| GET | `/api/paste/:id` | Retrieve an encrypted paste. |
+| POST | `/api/paste/:id/access-log` | Record an access event. |
+| GET | `/api/paste/:id/status` | Retrieve access logs and revocation status. |
+| POST | `/api/paste/:id/revoke` | Revoke an existing paste. |
+| POST | `/api/paste/:id/verify-identity` | Generate a one-time identity verification token. |
+| GET | `/api/paste/:id/verify/:token` | Verify recipient identity. |
 
-## Security Guarantees & Limitations
+### Additional API Details
 
-### Guaranteed
-- Plaintext never transmitted to the server
-- Decryption key never in HTTP request body (URL fragment only)
-- Passwords never transmitted (used only in browser for key derivation)
-- Plaintext never in server logs
-- Duress password path indistinguishable from real password path server-side
-- Owner token comparison is timing-safe (prevents timing attacks)
-- QR code generated client-side (no server sees the link)
-
-### Limitations (honest)
-- **Revocation cannot erase already-decrypted content** from a recipient's memory or clipboard
-- **Anonymous access** only records a timestamp — no IP address, no fingerprinting
-- **Recipient identity verification** relies on the recipient clicking a link you send them; it proves they clicked the link, not that they decrypted the content
-- **Duress mode UX**: the recipient sees the same UI for both real and decoy content. This is intentional — it prevents detection of the duress mechanism
-- **The owner token is lost if the session ends** without saving the management URL. Save the management URL shown at creation time.
+- Paste creation supports sensitivity modes and optional decoy ciphertext fields.
+- Paste retrieval returns `410 Gone` for revoked pastes.
+- Management status requests require the owner token.
+- Revocation requests authenticate the owner token.
+- Identity verification uses one-time tokens.
 
 ---
 
-## Project Structure
+## 📂 Project Structure
 
-```
+```text
 SecureShare/
+│
 ├── frontend/
 │   └── src/
-│       ├── App.tsx                  # Routing (/, /view/:id, /manage/:id)
-│       ├── CreatePage.tsx           # Paste creation with all new features
-│       ├── ViewPage.tsx             # Paste view with revoked/duress states
-│       ├── ManagePage.tsx           # NEW: Owner management interface
-│       ├── TransparencyView.tsx     # NEW: "What does the server see?" panel
-│       ├── PasswordStrengthMeter.tsx # NEW: Live strength indicator
-│       ├── crypto.ts                # All encryption (+ duress support)
-│       ├── api.ts                   # API calls (+ new endpoints)
-│       ├── passwordStrength.ts      # NEW: Strength analysis
-│       ├── sensitivityAnalyzer.ts   # NEW: Local content scanner
-│       ├── qrUtils.ts               # NEW: Client-side QR generation
-│       ├── render.tsx               # Markdown/code rendering
-│       ├── LanguageSelector.tsx     # Language picker
-│       └── i18n/locales/            # 22 locale files
+│       ├── App.tsx
+│       ├── CreatePage.tsx
+│       ├── ViewPage.tsx
+│       ├── ManagePage.tsx
+│       ├── TransparencyView.tsx
+│       ├── PasswordStrengthMeter.tsx
+│       ├── crypto.ts
+│       ├── api.ts
+│       ├── passwordStrength.ts
+│       ├── sensitivityAnalyzer.ts
+│       ├── qrUtils.ts
+│       ├── render.tsx
+│       ├── LanguageSelector.tsx
+│       └── i18n/
+│           └── locales/
+│
 └── backend/
-    └── server.js                    # Express + node:sqlite backend
+    └── server.js
 ```
+
+### 📌 Important Modules
+
+| Module | Responsibility |
+|---|---|
+| `crypto.ts` | Client-side encryption and decryption. |
+| `CreatePage.tsx` | Paste creation and protection settings. |
+| `ViewPage.tsx` | Content retrieval and decryption. |
+| `ManagePage.tsx` | Owner controls and revocation. |
+| `TransparencyView.tsx` | Displays the actual server-side payload. |
+| `passwordStrength.ts` | Password strength analysis. |
+| `sensitivityAnalyzer.ts` | Local content sensitivity detection. |
+| `qrUtils.ts` | Client-side QR code generation. |
+| `server.js` | Backend API and database operations. |
+
+---
+
+## 🔒 Security Guarantees and Limitations
+
+### ✅ Security Guarantees
+
+- Plaintext is not transmitted to the backend.
+- Decryption keys are kept in the URL fragment.
+- Passwords are used locally for key derivation.
+- Plaintext is not intentionally stored in server logs.
+- Duress password selection takes place on the client.
+- Owner token comparison uses timing-safe verification.
+- QR code generation happens locally.
+
+### ⚠️ Known Limitations
+
+Security depends on the integrity of the client-side application and the environment in which it runs.
+
+- **Revocation:** Previously decrypted content cannot be remotely erased.
+- **Anonymous access:** Anonymous logs record timestamps without IP tracking or fingerprinting.
+- **Identity verification:** Confirms that a recipient clicked the verification link; it does not prove that they decrypted the content.
+- **Duress mode:** Provides a decoy-password workflow, but should not be treated as a guarantee against coercion or a compromised client.
+- **Owner token:** The management URL must be saved. Losing the token can mean losing management access.
+- **Browser security:** A compromised browser or device may expose plaintext or keys.
+
+---
+
+<p align="center">
+  <strong>🔐 SecureShare</strong><br/>
+  <i>Share privately. Stay in control.</i>
+</p>
